@@ -1,0 +1,6 @@
+@CPUInferenceServer_HostAddress = http://localhost:5258
+
+GET {{CPUInferenceServer_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

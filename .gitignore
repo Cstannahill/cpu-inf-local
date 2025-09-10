@@ -1,0 +1,109 @@
+# .gitignore for a .NET (Visual Studio) project with ML model artifacts
+# See https://github.com/dotnet/core/blob/main/.gitignore for reference
+
+# Build / output
+[Bb]in/
+[Oo]bj/
+**/bin/
+**/obj/
+Debug/
+Release/
+publish/
+artifacts/
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.cache
+
+# VS Code
+.vscode/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+*.csproj.user
+
+# Rider/JetBrains
+.idea/
+*.sln.iml
+*.DotSettings.user
+
+# NuGet
+*.nupkg
+packages/
+.nuget/
+project.lock.json
+project.fragment.lock.json
+
+# Dotnet user secrets / local settings
+secrets.json
+appsettings.Development.json
+appsettings.*.Local
+
+# Logs
+*.log
+logs/
+TestResults/
+
+# OS generated files
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Docker
+docker-compose.override.yml
+Dockerfile
+
+# Azure
+.azure/
+
+# Publish output
+*.Publish.xml
+
+# Temporary files
+*.tmp
+*.temp
+~$*
+
+# Rider and other IDE caches
+.idea/
+*.idea/
+
+# Resharper
+_ReSharper*/
+*.DotSettings.user
+
+# Generated database files
+*.dbmdl
+*.bak
+
+# Coverage and profiler
+coverage*/
+*.coverage
+*.coveragexml
+*.profdata
+
+# Test result files
+*.trx
+
+# Machine learning / model artifacts (ignore large binaries)
+# Keep model configs (json, README, scripts) but ignore heavy binaries and tokenizer files
+AIModels/**/onnx/*.onnx
+AIModels/**/onnx/*.onnx_data
+AIModels/**/tokenizer.model
+AIModels/**/tokenizer.*
+AIModels/**/model*.bin
+AIModels/**/model*.*
+
+# If you do want to version small model files, remove or adjust the patterns above.
+
+# Keep Git metadata
+!.gitattributes
+
+# End of file
