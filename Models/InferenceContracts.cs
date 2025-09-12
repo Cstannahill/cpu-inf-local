@@ -15,7 +15,7 @@ public class TokenInferenceRequest
 }
 
 /// <summary>
-/// Request to generate text from a prompt using greedy decoding.
+/// Request to generate text from a prompt using advanced generation controls.
 /// </summary>
 public class TextInferenceRequest
 {
@@ -31,16 +31,44 @@ public class TextInferenceRequest
     [Range(1, 2048)]
     public int MaxTokens { get; set; } = 64;
 
-    // Future decoding options (stubs)
-    /// <summary>Sampling temperature (optional).</summary>
+    // Sampling parameters
+    /// <summary>Sampling temperature (0.0 = greedy, 0.1-2.0 = creative).</summary>
     public float? Temperature { get; set; }
-    /// <summary>Top-K sampling (optional).</summary>
+    /// <summary>Top-K sampling - limit to top K most likely tokens.</summary>
     public int? TopK { get; set; }
-    /// <summary>Top-P (nucleus) sampling (optional).</summary>
+    /// <summary>Top-P (nucleus) sampling - cumulative probability threshold.</summary>
     public float? TopP { get; set; }
-    /// <summary>Stop strings (optional).</summary>
+    
+    // Advanced generation controls
+    /// <summary>Repetition penalty (1.0 = no penalty, >1.0 = reduce repetition).</summary>
+    public float? RepetitionPenalty { get; set; }
+    /// <summary>Frequency penalty (0.0 = no penalty, >0.0 = reduce frequency).</summary>
+    public float? FrequencyPenalty { get; set; }
+    /// <summary>Presence penalty (0.0 = no penalty, >0.0 = reduce presence).</summary>
+    public float? PresencePenalty { get; set; }
+    
+    // Stop conditions
+    /// <summary>Stop strings - generation stops when any of these are encountered.</summary>
     public string[]? Stop { get; set; }
-    /// <summary>Enable server-sent events streaming (optional).</summary>
+    /// <summary>Enable smart stopping at natural boundaries.</summary>
+    public bool? SmartStop { get; set; } = true;
+    /// <summary>Enable topic drift detection.</summary>
+    public bool? DetectTopicDrift { get; set; } = true;
+    
+    // Response quality
+    /// <summary>Minimum confidence threshold for response quality (0.0-1.0).</summary>
+    public float? MinConfidence { get; set; }
+    /// <summary>Enable response validation and filtering.</summary>
+    public bool? ValidateResponse { get; set; } = true;
+    
+    // Prompt engineering
+    /// <summary>System prompt to provide context and instructions.</summary>
+    public string? SystemPrompt { get; set; }
+    /// <summary>Enable few-shot examples for better context.</summary>
+    public bool? UseFewShot { get; set; } = false;
+    
+    // Streaming
+    /// <summary>Enable server-sent events streaming.</summary>
     public bool? Stream { get; set; }
 }
 
@@ -53,4 +81,68 @@ public class InferenceResponse
     /// Flattened logits for shape [batch=1, seq_len, vocab].
     /// </summary>
     public required float[] Output { get; init; }
+}
+
+/// <summary>
+/// Enhanced text generation response with quality metrics and metadata.
+/// </summary>
+public class TextInferenceResponse
+{
+    /// <summary>
+    /// The generated text completion.
+    /// </summary>
+    public required string Completion { get; init; }
+    
+    /// <summary>
+    /// Duration of the inference request in milliseconds.
+    /// </summary>
+    public required string Duration { get; init; }
+    
+    /// <summary>
+    /// Number of tokens generated.
+    /// </summary>
+    public required int TokensGenerated { get; init; }
+    
+    /// <summary>
+    /// Average confidence score of the generated tokens (0.0-1.0).
+    /// </summary>
+    public float? AverageConfidence { get; init; }
+    
+    /// <summary>
+    /// Whether the response passed quality validation.
+    /// </summary>
+    public bool? QualityValidated { get; init; }
+    
+    /// <summary>
+    /// Reason for stopping generation (eos, max_tokens, stop_string, etc.).
+    /// </summary>
+    public string? StopReason { get; init; }
+    
+    /// <summary>
+    /// Whether topic drift was detected during generation.
+    /// </summary>
+    public bool? TopicDriftDetected { get; init; }
+    
+    /// <summary>
+    /// Generation parameters used for this request.
+    /// </summary>
+    public GenerationParameters? Parameters { get; init; }
+}
+
+/// <summary>
+/// Generation parameters used for the request.
+/// </summary>
+public class GenerationParameters
+{
+    public float? Temperature { get; init; }
+    public int? TopK { get; init; }
+    public float? TopP { get; init; }
+    public float? RepetitionPenalty { get; init; }
+    public float? FrequencyPenalty { get; init; }
+    public float? PresencePenalty { get; init; }
+    public bool? SmartStop { get; init; }
+    public bool? DetectTopicDrift { get; init; }
+    public bool? ValidateResponse { get; init; }
+    public string? SystemPrompt { get; init; }
+    public bool? UseFewShot { get; init; }
 }

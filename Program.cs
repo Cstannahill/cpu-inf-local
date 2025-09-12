@@ -48,7 +48,15 @@ builder.Services.AddSingleton(sp =>
     return HfTokenizer.Load(tokenizerPath, config);
 });
 
-builder.Services.AddSingleton<OnnxService>();
+builder.Services.AddSingleton<OnnxService>(sp =>
+{
+    var modelOpts = sp.GetRequiredService<IOptions<ModelOptions>>();
+    var ortOpts = sp.GetRequiredService<IOptions<OnnxRuntimeOptions>>();
+    var logger = sp.GetRequiredService<ILogger<OnnxService>>();
+    var tokenizer = sp.GetRequiredService<HfTokenizer>();
+    
+    return new OnnxService(modelOpts, ortOpts, logger, tokenizer);
+});
 
 var app = builder.Build();
 
