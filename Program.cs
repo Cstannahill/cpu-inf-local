@@ -33,13 +33,51 @@ builder.Services.AddSingleton(sp =>
 {
     var mo = sp.GetRequiredService<IOptions<ModelOptions>>().Value;
     var tokenizerPath = Path.GetFullPath(mo.TokenizerPath);
-    var configJsonPath = Path.Combine(Path.GetDirectoryName(tokenizerPath)!, "config.json");
-    return HfTokenizer.Load(tokenizerPath, configJsonPath);
+    var dir = Path.GetDirectoryName(tokenizerPath)!;
+
+    // Prefer config.json, but also support generation_config/tokenizer_config
+    string? config = null;
+    var candidates = new[]
+    {
+        Path.Combine(dir, "config.json"),
+        Path.Combine(dir, "generation_config.json"),
+        Path.Combine(dir, "tokenizer_config.json"),
+    };
+    config = candidates.FirstOrDefault(File.Exists);
+
+    return HfTokenizer.Load(tokenizerPath, config);
 });
 
 builder.Services.AddSingleton<OnnxService>();
 
 var app = builder.Build();
+
+// Force-resolve and log at startup so Console.WriteLine always runs
+try
+{
+    using var scope = app.Services.CreateScope();
+    var mo = scope.ServiceProvider.GetRequiredService<IOptions<ModelOptions>>().Value;
+    var tokenizerPath = Path.GetFullPath(mo.TokenizerPath);
+    var dir = Path.GetDirectoryName(tokenizerPath)!;
+    var config = new[]
+    {
+        Path.Combine(dir, "config.json"),
+        Path.Combine(dir, "generation_config.json"),
+        Path.Combine(dir, "tokenizer_config.json"),
+    }.FirstOrDefault(File.Exists) ?? (string.IsNullOrWhiteSpace(mo.ConfigPath) ? null : Path.GetFullPath(mo.ConfigPath));
+
+    Console.WriteLine($"TokenizerPath: {tokenizerPath}");
+    Console.WriteLine($"Config used: {config ?? "none"}");
+
+    // Triggers AddSingleton factory execution and surfaces errors immediately
+    var tok = scope.ServiceProvider.GetRequiredService<HfTokenizer>();
+    Console.WriteLine($"Tokenizer resolved. EOS={tok.EosId}");
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"Failed to initialize tokenizer: {ex}");
+    throw;
+}
 
 // Swagger UI
 app.UseSwagger();
@@ -51,4 +89,5 @@ app.UseSwaggerUI(c =>
 app.UseHttpsRedirection();
 app.UseAuthorization();
 app.MapControllers();
+
 app.Run();

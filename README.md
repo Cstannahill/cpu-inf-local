@@ -26,7 +26,7 @@ This server exposes minimal endpoints to run Gemma-3-270M-IT via ONNX Runtime on
 
 Example curl:
 ```
-curl -k -X POST https://localhost:7067/api/Inference/infer-tokens \
+curl -k -X POST http://localhost:5258/api/Inference/infer-tokens \
   -H "Content-Type: application/json" \
   -d '{"inputIds":[2,1234,5678]}'
 ```
@@ -50,7 +50,7 @@ curl -k -X POST https://localhost:7067/api/Inference/infer-tokens \
 
 Example curl:
 ```
-curl -k -X POST https://localhost:7067/api/Inference/infer \
+curl -k -X POST http://localhost:5258/api/Inference/infer \
   -H "Content-Type: application/json" \
   -d '{"prompt":"The capital of France is","maxTokens":32}'
 ```
