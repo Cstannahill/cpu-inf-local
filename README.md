@@ -28,7 +28,7 @@ Example curl:
 ```bash
 curl -k -X POST http://localhost:5258/api/Inference/infer-tokens \
   -H "Content-Type: application/json" \
-  -d '{"inputIds":[2,1234,5678]}'
+  -d '{"inputIds":[2,1234,5678]}' | jq
 ```
 
 ### 2) Advanced Text Generation
@@ -304,12 +304,12 @@ curl -k -X POST http://localhost:5258/api/Inference/infer-tokens \
 # Simple greedy generation
 curl -k -X POST http://localhost:5258/api/Inference/infer \
   -H "Content-Type: application/json" \
-  -d '{"prompt":"The capital of France is","maxTokens":32}'
+  -d '{"prompt":"The capital of France is","maxTokens":32}' | jq
 
 # With sampling parameters
 curl -k -X POST http://localhost:5258/api/Inference/infer \
   -H "Content-Type: application/json" \
-  -d '{"prompt":"The capital of France is","maxTokens":50,"temperature":0.8,"topK":50}'
+  -d '{"prompt":"The capital of France is","maxTokens":50,"temperature":0.8,"topK":50}' | jq
 ```
 
 ### Advanced Generation
@@ -325,7 +325,7 @@ curl -k -X POST http://localhost:5258/api/Inference/infer \
     "smartStop": true,
     "detectTopicDrift": true,
     "validateResponse": true
-  }'
+  }' | jq
 
 # Creative writing with system prompt
 curl -k -X POST http://localhost:5258/api/Inference/infer \
@@ -339,7 +339,7 @@ curl -k -X POST http://localhost:5258/api/Inference/infer \
     "repetitionPenalty": 1.1,
     "systemPrompt": "You are a creative writer. Write engaging, imaginative stories.",
     "smartStop": true
-  }'
+  }' | jq
 
 # Technical documentation with few-shot examples
 curl -k -X POST http://localhost:5258/api/Inference/infer \
@@ -353,7 +353,7 @@ curl -k -X POST http://localhost:5258/api/Inference/infer \
     "systemPrompt": "You are a programming instructor. Provide clear, well-structured technical explanations.",
     "useFewShot": true,
     "validateResponse": true
-  }'
+  }' | jq
 ```
 
 ## Configuration

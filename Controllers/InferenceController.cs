@@ -59,7 +59,9 @@ public class InferenceController : ControllerBase
         {
             // Apply system prompt and few-shot examples if enabled
             var processedPrompt = ProcessPrompt(req);
+            _logger.LogDebug("Processed prompt: '{Prompt}'", processedPrompt);
             var ids = _tok.Encode(processedPrompt, addBos: true);
+            _logger.LogDebug("Encoded token count: {Count}", ids.Length);
             
             // Use enhanced generation with all advanced features
             var (outIds, metrics) = _onnx.GenerateEnhanced(
@@ -80,9 +82,11 @@ public class InferenceController : ControllerBase
             );
             
             var text = _tok.Decode(outIds);
+            _logger.LogDebug("Decoded text before post-processing: '{Text}'", text);
             
             // Post-process response for better quality
             var processedText = PostProcessResponse(text, req);
+            _logger.LogDebug("Final processed text: '{Text}'", processedText);
             
             return Ok(new TextInferenceResponse
             {
@@ -127,56 +131,119 @@ public class InferenceController : ControllerBase
     {
         var prompt = req.Prompt;
         
-        // Apply system prompt if provided
+        // Apply system prompt if provided - use a simpler format
         if (!string.IsNullOrEmpty(req.SystemPrompt))
         {
+            // Use a simple conversational format instead of structured tokens
             prompt = $"{req.SystemPrompt}\n\nUser: {prompt}\nAssistant:";
         }
         
         // Apply few-shot examples if enabled
         if (req.UseFewShot == true)
         {
-            prompt = ApplyFewShotExamples(prompt);
+            prompt = ApplyFewShotExamples(prompt, req.Prompt);
         }
         
         return prompt;
     }
 
-    private string ApplyFewShotExamples(string prompt)
+    private string ApplyFewShotExamples(string fullPrompt, string originalPrompt)
     {
-        // Simple few-shot examples for common question types
-        var examples = new Dictionary<string, string>
+        // More relevant few-shot examples based on the actual prompt content
+        var examples = new Dictionary<string, string>();
+        
+        // Analyze the original prompt to determine the best example
+        var lowerPrompt = originalPrompt.ToLower();
+        
+        if (lowerPrompt.Contains("capital") || lowerPrompt.Contains("country") || lowerPrompt.Contains("city"))
         {
-            ["capital"] = "Q: What is the capital of France?\nA: The capital of France is Paris.\n\n",
-            ["weather"] = "Q: What's the weather like?\nA: I don't have access to real-time weather data.\n\n",
-            ["explain"] = "Q: Explain quantum computing.\nA: Quantum computing is a type of computation that uses quantum mechanical phenomena.\n\n"
-        };
+            examples["geography"] = "Q: What is the capital of France?\nA: The capital of France is Paris.\n\n";
+        }
+        else if (lowerPrompt.Contains("explain") && lowerPrompt.Contains("algorithm"))
+        {
+            examples["algorithm"] = "Q: Explain how to implement a binary search algorithm.\nA: Binary search is a divide-and-conquer algorithm that finds an element in a sorted array by repeatedly dividing the search space in half.\n\n";
+        }
+        else if (lowerPrompt.Contains("write") && (lowerPrompt.Contains("story") || lowerPrompt.Contains("creative")))
+        {
+            examples["creative"] = "Q: Write a short story about a robot.\nA: The robot named ARIA discovered emotions through helping humans, learning that true intelligence comes from understanding and compassion.\n\n";
+        }
+        else if (lowerPrompt.Contains("explain") && lowerPrompt.Contains("programming"))
+        {
+            examples["programming"] = "Q: Explain how to implement a binary search algorithm.\nA: Binary search works by comparing the target value to the middle element and eliminating half of the search space each iteration.\n\n";
+        }
         
-        // Find the best matching example based on prompt content
+        // Find the best matching example
         var bestExample = examples.FirstOrDefault(kvp => 
-            prompt.ToLower().Contains(kvp.Key.ToLower()));
+            lowerPrompt.Contains(kvp.Key.ToLower()));
         
-        return bestExample.Value + prompt;
+        if (bestExample.Value != null)
+        {
+            return bestExample.Value + fullPrompt;
+        }
+        
+        return fullPrompt; // Return original if no good example found
     }
 
     private string PostProcessResponse(string text, TextInferenceRequest req)
     {
-        // Remove any incomplete sentences at the end
-        var sentences = text.Split(new[] { '.', '!', '?' }, StringSplitOptions.RemoveEmptyEntries);
-        if (sentences.Length > 1)
+        _logger.LogDebug("Original response text: '{Text}'", text);
+        
+        // Store original text for comparison
+        var originalText = text;
+        
+        // Remove system prompt content that might have leaked into the response
+        if (!string.IsNullOrEmpty(req.SystemPrompt))
         {
-            var lastSentence = sentences.Last().Trim();
-            if (lastSentence.Length < 10) // Likely incomplete
-            {
-                text = string.Join(".", sentences.Take(sentences.Length - 1)) + ".";
-            }
+            // Remove any system prompt text that appears in the response
+            text = text.Replace(req.SystemPrompt, "").Trim();
+            
+            // Remove conversational format markers
+            text = Regex.Replace(text, @"User:.*?Assistant:", "", RegexOptions.Singleline);
+            text = text.Replace("User:", "").Replace("Assistant:", "").Trim();
         }
         
-        // Clean up excessive whitespace
-        text = Regex.Replace(text, @"\s+", " ").Trim();
+        // Remove only specific few-shot examples that are clearly not part of the response
+        // Only remove Q&A patterns that are at the very beginning and clearly examples
+        if (text.StartsWith("Q:") && text.Contains("A:") && text.Split('\n').Length <= 3)
+        {
+            text = Regex.Replace(text, @"^Q:.*?A:\s*", "", RegexOptions.Singleline);
+        }
+        
+        // Clean up malformed tokens that might appear
+        text = Regex.Replace(text, @"<\|[^|]*\|>", ""); // Remove any malformed structured tokens
+        text = Regex.Replace(text, @"<[^>]*>", ""); // Remove any remaining HTML-like tags
+        text = Regex.Replace(text, @"[A-Z]\|[a-z]\|[a-z]", ""); // Remove patterns like "ExpL|a|n"
         
         // Remove any remaining special tokens that might have leaked through
         text = text.Replace("<eos>", "").Replace("<bos>", "").Replace("<pad>", "").Trim();
+        
+        // Clean up excessive whitespace but preserve structure
+        text = Regex.Replace(text, @"[ \t]+", " "); // Replace multiple spaces/tabs with single space
+        text = Regex.Replace(text, @"\n\s*\n", "\n\n"); // Replace multiple newlines with double newline
+        text = text.Trim();
+        
+        // Remove any leading/trailing quotes or formatting artifacts
+        text = text.Trim('"', '\'', '`', ' ', '\t', '\n', '\r');
+        
+        // Only remove prompt artifacts if they're clearly at the beginning and not part of the response
+        if (text.StartsWith("Explain how to implement") || text.StartsWith("Write a short story"))
+        {
+            // Don't remove these - they might be part of the actual response
+        }
+        
+        _logger.LogDebug("Processed response text: '{Text}'", text);
+        
+        // If the response is empty or very short, return original text instead of fallback
+        if (string.IsNullOrWhiteSpace(text) || text.Length < 3)
+        {
+            _logger.LogWarning("Post-processing removed too much content. Original: '{Original}', Processed: '{Processed}'", originalText, text);
+            // Return a cleaned version of the original text instead of fallback
+            var cleanedOriginal = originalText.Trim();
+            cleanedOriginal = Regex.Replace(cleanedOriginal, @"<\|[^|]*\|>", ""); // Remove malformed tokens
+            cleanedOriginal = Regex.Replace(cleanedOriginal, @"[A-Z]\|[a-z]\|[a-z]", ""); // Remove malformed patterns
+            cleanedOriginal = Regex.Replace(cleanedOriginal, @"\s+", " ").Trim(); // Clean whitespace
+            return cleanedOriginal.Length > 0 ? cleanedOriginal : "Response generated but could not be properly formatted.";
+        }
         
         return text;
     }

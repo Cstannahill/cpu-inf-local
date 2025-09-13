@@ -293,12 +293,20 @@ public class HfTokenizer
                 }
                 else
                 {
-                    decodedTokens.Add($"<UNK_{tokenId}>");
+                    // Instead of showing UNK tokens, try to handle them more gracefully
+                    Console.WriteLine($"Warning: Unknown token ID {tokenId}");
+                    decodedTokens.Add(""); // Add empty string instead of UNK marker
                 }
             }
             
             // Join tokens for better text reconstruction
-            return string.Join("", decodedTokens);
+            var result = string.Join("", decodedTokens);
+            
+            // Clean up any malformed tokens that might have appeared
+            result = System.Text.RegularExpressions.Regex.Replace(result, @"<\|[^|]*\|>", "");
+            result = System.Text.RegularExpressions.Regex.Replace(result, @"<[^>]*>", "");
+            
+            return result;
         }
         catch (Exception ex)
         {

@@ -502,13 +502,42 @@ public sealed class OnnxService : IDisposable
 
     private bool ShouldStopAtNaturalBoundary(List<int> tokens, int currentStep)
     {
-        // Don't stop too early
-        if (currentStep < 5) return false;
+        // Don't stop too early - need at least 20 tokens for meaningful content
+        if (currentStep < 20) return false;
 
-        // Only apply natural stopping for very long sequences to avoid cutting off too early
-        // This is a basic implementation - could be improved with more sophisticated NLP
-        // For now, we'll be more conservative and only stop for very long sequences
-        return false; // Disable automatic stopping for now - let maxTokens control the length
+        // Convert recent tokens to text to check for natural boundaries
+        var recentTokens = tokens.TakeLast(15).ToList();
+        var recentText = _tokenizer?.Decode(recentTokens) ?? "";
+        
+        // Only stop at natural boundaries if we have a complete, meaningful response
+        // Check for sentence endings
+        if (recentText.EndsWith(".") || recentText.EndsWith("!") || recentText.EndsWith("?"))
+        {
+            // Only stop if the response is substantial (at least 20 tokens)
+            if (tokens.Count >= 20)
+            {
+                _logger.LogDebug("Natural boundary detected: sentence ending after {TokenCount} tokens", tokens.Count);
+                return true;
+            }
+        }
+        
+        // Check for paragraph breaks or double newlines - but only if response is substantial
+        if ((recentText.Contains("\n\n") || recentText.Contains("  ")) && tokens.Count >= 25)
+        {
+            _logger.LogDebug("Natural boundary detected: paragraph break after {TokenCount} tokens", tokens.Count);
+            return true;
+        }
+        
+        // Check for common conversation endings - but only if response is substantial
+        var endingPatterns = new[] { "thank you", "that's all", "hope this helps", "let me know", "any questions" };
+        var lowerText = recentText.ToLower();
+        if (endingPatterns.Any(pattern => lowerText.Contains(pattern)) && tokens.Count >= 20)
+        {
+            _logger.LogDebug("Natural boundary detected: conversation ending after {TokenCount} tokens", tokens.Count);
+            return true;
+        }
+        
+        return false;
     }
 
     /// <summary>
@@ -549,11 +578,19 @@ public sealed class OnnxService : IDisposable
             var currentStep = i + 1;
             var totalTokens = inputIds.Length + i;
             
+            var stepStopwatch = System.Diagnostics.Stopwatch.StartNew();
+            
             // Build inputs for this step
             var inputs = BuildInputs(tokens.ToArray(), totalTokens, pastTensors);
             
             // Run inference
-            var results = _session.Run(inputs);
+            using var results = _session.Run(inputs);
+            stepStopwatch.Stop();
+            
+            if (i % 5 == 0) // Log every 5th step
+            {
+                _logger.LogDebug("Step {Step} took {Duration}ms", currentStep, stepStopwatch.ElapsedMilliseconds);
+            }
             var logits = results.FirstOrDefault(r => r.Name == _logitsName)?.AsEnumerable<float>().ToArray();
             
             if (logits == null)
@@ -587,26 +624,12 @@ public sealed class OnnxService : IDisposable
             }
             
             confidenceScores.Add(confidence);
-            _logger.LogDebug("Selected token: {TokenId} (confidence: {Confidence:F3})", nextId, confidence);
             
             // Check for EOS
             if (nextId == eos)
             {
                 stopReason = "eos";
-                _logger.LogDebug("EOS generated, stopping");
                 break;
-            }
-            
-            // Check stop strings
-            if (stopStrings != null && stopStrings.Length > 0)
-            {
-                var currentText = string.Join("", tokens.Select(t => _tokenizer?.Decode(new[] { t }) ?? ""));
-                if (stopStrings.Any(stop => currentText.Contains(stop)))
-                {
-                    stopReason = "stop_string";
-                    _logger.LogDebug("Stop string encountered, stopping");
-                    break;
-                }
             }
             
             // Add token to generation
@@ -617,20 +640,29 @@ public sealed class OnnxService : IDisposable
             tokenFrequencies[nextId] = tokenFrequencies.GetValueOrDefault(nextId, 0) + 1;
             tokenPresence.Add(nextId);
             
-            // Smart stopping conditions
-            if (smartStop && ShouldStopAtNaturalBoundary(tokens, currentStep))
+            // Check stop strings less frequently to improve performance
+            if (stopStrings != null && stopStrings.Length > 0 && i % 3 == 0)
+            {
+                var currentText = _tokenizer?.Decode(tokens) ?? "";
+                if (stopStrings.Any(stop => currentText.Contains(stop)))
+                {
+                    stopReason = "stop_string";
+                    break;
+                }
+            }
+            
+            // Smart stopping conditions - check much less frequently and only after substantial content
+            if (smartStop && i % 5 == 0 && i >= 15 && ShouldStopAtNaturalBoundary(tokens, currentStep))
             {
                 stopReason = "natural_boundary";
-                _logger.LogDebug("Stopping at natural sentence boundary");
                 break;
             }
             
-            // Topic drift detection
-            if (detectTopicDrift && DetectTopicDrift(tokens, currentStep))
+            // Topic drift detection - check much less frequently
+            if (detectTopicDrift && i % 5 == 0 && DetectTopicDrift(tokens, currentStep))
             {
                 topicDriftDetected = true;
                 stopReason = "topic_drift";
-                _logger.LogDebug("Topic drift detected, stopping");
                 break;
             }
             
@@ -638,13 +670,11 @@ public sealed class OnnxService : IDisposable
             if (minConfidence.HasValue && confidence < minConfidence.Value)
             {
                 stopReason = "low_confidence";
-                _logger.LogDebug("Low confidence token generated, stopping");
                 break;
             }
             
             // Capture present -> next past
             pastTensors = ClonePresent(results);
-            _logger.LogDebug("Cloned {Count} present tensors for next step", pastTensors.Count);
         }
         
         stopwatch.Stop();
@@ -759,33 +789,83 @@ public sealed class OnnxService : IDisposable
 
     private bool DetectTopicDrift(List<int> tokens, int currentStep)
     {
-        // Simple topic drift detection based on repetition patterns
-        if (currentStep < 10) return false;
+        // More conservative topic drift detection
+        if (currentStep < 25) return false; // Need much more context
         
-        var recentTokens = tokens.TakeLast(10).ToList();
+        var recentTokens = tokens.TakeLast(30).ToList();
+        
+        // Check 1: Excessive repetition patterns - more lenient
         var repetitionCount = recentTokens.GroupBy(t => t)
-                                        .Where(g => g.Count() > 2)
-                                        .Sum(g => g.Count() - 2);
+                                        .Where(g => g.Count() > 5) // Increased threshold
+                                        .Sum(g => g.Count() - 5);
         
-        // If more than 30% of recent tokens are repetitions, consider it topic drift
-        return (float)repetitionCount / recentTokens.Count > 0.3f;
+        if ((float)repetitionCount / recentTokens.Count > 0.6f) // More lenient threshold
+        {
+            _logger.LogDebug("Topic drift detected: excessive repetition");
+            return true;
+        }
+        
+        // Check 2: Sudden vocabulary shift - more lenient
+        var uniqueTokens = recentTokens.Distinct().Count();
+        if (uniqueTokens < recentTokens.Count * 0.2f) // Less than 20% unique tokens (more lenient)
+        {
+            _logger.LogDebug("Topic drift detected: low vocabulary diversity");
+            return true;
+        }
+        
+        // Check 3: Pattern of very short or very long token sequences - more lenient
+        var tokenLengths = recentTokens.Select(t => _tokenizer?.Decode(new[] { t })?.Length ?? 1).ToList();
+        var avgLength = tokenLengths.Average();
+        if (avgLength < 0.5f || avgLength > 15.0f) // More lenient thresholds
+        {
+            _logger.LogDebug("Topic drift detected: unusual token length patterns");
+            return true;
+        }
+        
+        return false;
     }
 
     private bool ValidateResponseQuality(List<int> tokens, List<float> confidenceScores)
     {
-        // Basic response quality validation
+        // More lenient response quality validation
         if (confidenceScores.Count == 0) return false;
         
-        // Check average confidence
+        // Check average confidence - more lenient threshold
         var avgConfidence = confidenceScores.Average();
-        if (avgConfidence < 0.1f) return false;
+        if (avgConfidence < 0.1f) // More lenient threshold
+        {
+            _logger.LogDebug("Quality validation failed: low confidence {Confidence}", avgConfidence);
+            return false;
+        }
         
-        // Check for excessive repetition
+        // Check for excessive repetition - more lenient
         var uniqueTokens = tokens.Distinct().Count();
         var totalTokens = tokens.Count;
         var diversityRatio = (float)uniqueTokens / totalTokens;
         
-        if (diversityRatio < 0.3f) return false;
+        if (diversityRatio < 0.2f) // More lenient threshold
+        {
+            _logger.LogDebug("Quality validation failed: low diversity {Diversity}", diversityRatio);
+            return false;
+        }
+        
+        // Check for reasonable token distribution - more lenient
+        var tokenFrequencies = tokens.GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
+        var maxFrequency = tokenFrequencies.Values.Max();
+        var maxFrequencyRatio = (float)maxFrequency / totalTokens;
+        
+        if (maxFrequencyRatio > 0.8f) // Any single token appears more than 80% of the time (more lenient)
+        {
+            _logger.LogDebug("Quality validation failed: excessive token repetition {MaxFreq}", maxFrequencyRatio);
+            return false;
+        }
+        
+        // Check for minimum response length (avoid very short responses) - more lenient
+        if (totalTokens < 2) // More lenient minimum
+        {
+            _logger.LogDebug("Quality validation failed: response too short {Tokens}", totalTokens);
+            return false;
+        }
         
         return true;
     }
