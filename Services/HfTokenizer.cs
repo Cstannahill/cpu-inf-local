@@ -25,9 +25,6 @@ public class HfTokenizer
 
     public HfTokenizer(string tokenizerPath)
     {
-        Console.WriteLine($"=== HfTokenizer constructor called ===");
-        Console.WriteLine($"Tokenizer path: {tokenizerPath}");
-        
         try
         {
             // Check if file exists
@@ -37,17 +34,11 @@ public class HfTokenizer
             }
             
             var fileInfo = new FileInfo(tokenizerPath);
-            Console.WriteLine($"File exists: True");
-            Console.WriteLine($"File size: {fileInfo.Length} bytes");
-            Console.WriteLine($"File extension: {fileInfo.Extension}");
             
             // Load tokenizer - simple implementation
-            Console.WriteLine("Loading tokenizer with simple implementation...");
-            
             if (fileInfo.Extension.ToLower() == ".json")
             {
                 // For tokenizer.json, extract vocab and merges
-                Console.WriteLine("Processing tokenizer.json file...");
                 LoadFromTokenizerJson(tokenizerPath);
             }
             else
@@ -55,7 +46,7 @@ public class HfTokenizer
                 throw new NotSupportedException($"Only tokenizer.json is supported in this simple implementation. Got: {fileInfo.Extension}");
             }
             
-            Console.WriteLine($"✅ SUCCESS: Tokenizer loaded with {_vocab.Count} vocabulary entries!");
+            Console.WriteLine($"✅ Tokenizer loaded with {_vocab.Count} vocabulary entries");
         }
         catch (Exception ex)
         {
@@ -106,8 +97,6 @@ public class HfTokenizer
             }
         }
         
-        Console.WriteLine($"Special tokens - EOS: {EosId}, BOS: {BosId}, UNK: {UnkId}, PAD: {PadId}");
-        
         // Extract vocab
         var model = tokenizerConfig.GetProperty("model");
         var vocab = model.GetProperty("vocab");
@@ -155,16 +144,12 @@ public class HfTokenizer
                 }
             }
         }
-        
-        Console.WriteLine($"Loaded vocab: {_vocab.Count} tokens, merges: {_merges.Count}, added tokens: {_addedTokens.Count}");
     }
 
     public int[] Encode(string text, bool addBos = false)
     {
         try
         {
-            Console.WriteLine($"Encoding text: '{text}' (addBos: {addBos})");
-            
             var tokenIds = new List<int>();
             
             if (addBos)
@@ -202,16 +187,13 @@ public class HfTokenizer
                             else
                             {
                                 tokenIds.Add(UnkId);
-                                Console.WriteLine($"Unknown character token: '{charToken}', using UNK ID {UnkId}");
                             }
                         }
                     }
                 }
             }
             
-            var result = tokenIds.ToArray();
-            Console.WriteLine($"Encoded to {result.Length} tokens: [{string.Join(", ", result.Take(10))}{(result.Length > 10 ? "..." : "")}]");
-            return result;
+            return tokenIds.ToArray();
         }
         catch (Exception ex)
         {
@@ -235,6 +217,8 @@ public class HfTokenizer
                     tokens.Add(currentToken);
                     currentToken = "";
                 }
+                // Add space token for SentencePiece tokenizers
+                tokens.Add("▁");
             }
             else if (char.IsPunctuation(ch))
             {
@@ -275,8 +259,6 @@ public class HfTokenizer
         try
         {
             var tokenArray = tokens.ToArray();
-            Console.WriteLine($"Decoding {tokenArray.Length} tokens: [{string.Join(", ", tokenArray.Take(10))}{(tokenArray.Length > 10 ? "..." : "")}]");
-            
             var decodedTokens = new List<string>();
             
             foreach (var tokenId in tokenArray)
@@ -294,19 +276,37 @@ public class HfTokenizer
                 }
                 else if (_reverseVocab.TryGetValue(tokenId, out var token))
                 {
-                    decodedTokens.Add(token);
+                    // Handle SentencePiece tokens - replace ▁ with space
+                    if (token.StartsWith("▁"))
+                    {
+                        // Add space before the token (except for the first token)
+                        if (decodedTokens.Count > 0)
+                        {
+                            decodedTokens.Add(" ");
+                        }
+                        decodedTokens.Add(token.Substring(1)); // Remove the ▁ prefix
+                    }
+                    else
+                    {
+                        decodedTokens.Add(token);
+                    }
                 }
                 else
                 {
-                    decodedTokens.Add($"<UNK_{tokenId}>");
-                    Console.WriteLine($"Unknown token ID: {tokenId}");
+                    // Instead of showing UNK tokens, try to handle them more gracefully
+                    Console.WriteLine($"Warning: Unknown token ID {tokenId}");
+                    decodedTokens.Add(""); // Add empty string instead of UNK marker
                 }
             }
             
-            // Join tokens without spaces for better text reconstruction
-            var decodedText = string.Join("", decodedTokens);
-            Console.WriteLine($"Decoded text: '{decodedText}'");
-            return decodedText;
+            // Join tokens for better text reconstruction
+            var result = string.Join("", decodedTokens);
+            
+            // Clean up any malformed tokens that might have appeared
+            result = System.Text.RegularExpressions.Regex.Replace(result, @"<\|[^|]*\|>", "");
+            result = System.Text.RegularExpressions.Regex.Replace(result, @"<[^>]*>", "");
+            
+            return result;
         }
         catch (Exception ex)
         {
@@ -317,10 +317,6 @@ public class HfTokenizer
 
     public static HfTokenizer Load(string tokenizerPath, string? configPath = null)
     {
-        Console.WriteLine($"=== HfTokenizer.Load called ===");
-        Console.WriteLine($"Tokenizer path: {tokenizerPath}");
-        Console.WriteLine($"Config path: {configPath ?? "None"}");
-        
         return new HfTokenizer(tokenizerPath);
     }
 }
